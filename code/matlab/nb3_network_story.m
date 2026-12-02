@@ -4,8 +4,8 @@ clear; close all;
 figopts = {'Color','w'};
 if ~isMATLABReleaseOlderThan('R2025a'), figopts = [figopts, {'Theme','light'}]; end
 
-%% Section 7.2: network model, neighbour prediction, and checks ----
-% ---- Section 7.2: network model, neighbour prediction, and checks ----
+%% Section 8.2: network model, neighbour prediction, and checks ----
+% ---- Section 8.2: network model, neighbour prediction, and checks ----
 rng(70);
 gx = 4; N = gx^2; [ix, iy] = meshgrid(1:gx, 1:gx); P = [ix(:) iy(:)];       % sensor i sits at grid point P(i,:)
 Dm = sqrt((P(:,1) - P(:,1)').^2 + (P(:,2) - P(:,2)').^2);
@@ -45,8 +45,8 @@ nexttile; tt = val(1:1500); plot(tt, Xtr(tt, 6) - mraw(6), 'Color', [.6 .6 .6]);
 grid on; xlabel('t'); ylabel('deviation'); legend('raw, sensor 6', 'residual, sensor 6'); title('One sensor: raw reading vs. residual');
 drawnow;
 
-%% Section 7.3: global event, local event and single-sensor fault, same shift for all three ----
-% ---- Section 7.3: global event, local event and single-sensor fault, same shift for all three ----
+%% Section 8.3: global event, local event and single-sensor fault, same shift for all three ----
+% ---- Section 8.3: global event, local event and single-sensor fault, same shift for all three ----
 rng(71);
 R = 1000; nu = 1000; Tpost = 300; Tt = nu + Tpost; delta = 2;               % delta = 2 = 6 dB in units of the noise std
 Sh = zeros(3, N); Sh(1, 6) = delta; Sh(2, :) = delta; Sh(3, [6 7 10 11]) = delta;   % 1: fault on sensor 6, 2: global event, 3: 2x2 block event
@@ -96,8 +96,8 @@ for dd = 1:2
     disp(array2table(rows, 'RowNames', snames, 'VariableNames', {'alarm_rate', 'delay', 'one_dominant_sensor', 'argmax_is_6'}));
 end
 
-%% Section 7.4: ROC curves (ADD vs. PFA) and ADD vs. SNR for a single-sensor fault, raw vs. residual CUSUM ----
-% ---- Section 7.4: ROC curves (ADD vs. PFA) and ADD vs. SNR for a single-sensor fault, raw vs. residual CUSUM ----
+%% Section 8.4: ROC curves (ADD vs. PFA) and ADD vs. SNR for a single-sensor fault, raw vs. residual CUSUM ----
+% ---- Section 8.4: ROC curves (ADD vs. PFA) and ADD vs. SNR for a single-sensor fault, raw vs. residual CUSUM ----
 rng(73);
 R = 1000; nu = 1000; Tpost = 300; Tt = nu + Tpost;
 snrdB = -6:2:6;  i6 = find(snrdB == 6);                                     % SNR = 10 log10(delta^2/sigma_noise^2); left panel at 6 dB (delta = 2)
@@ -140,8 +140,8 @@ disp('ADD vs. PFA at SNR = 6 dB:'); disp(array2table([pfaT' squeeze(ADD(:, :, i6
 disp('ADD vs. SNR at PFA = 0.05:'); disp(array2table([snrdB' squeeze(ADD(k0, :, :))'], 'VariableNames', {'SNR_dB', 'raw', 'residual'}));
 if any(CENS(:)), fprintf('Some runs had no alarm within %d post-change samples (max fraction %.3f); their delay is counted as %d.\n', Tpost, max(CENS(:)), Tpost); end
 
-%% Section 8.2: three detectors per sensor, and the classifier on the 50 samples after the alarm ----
-% ---- Section 8.2: three detectors per sensor, and the classifier on the 50 samples after the alarm ----
+%% Section 9.2: three detectors per sensor, and the classifier on the 50 samples after the alarm ----
+% ---- Section 9.2: three detectors per sensor, and the classifier on the 50 samples after the alarm ----
 rng(81);
 R = 400; nu = 1000; Tpost = 400; Tt = nu + Tpost; jf = 6; pfa0 = 0.05; nwin = 50;
 delta = 2; ramp = 0.05; sdn = 1;                                            % bias size, drift per sample, extra noise std = sqrt(3)*sdn
@@ -226,8 +226,8 @@ for i = 1:4, for j = 1:6, text(j, i, sprintf('%.2f', Conf(i, j)), 'HorizontalAli
 nexttile; bar(ADDt); xticklabels(ftn(1:4)); ylabel('ADD (samples)'); grid on; title('Delay of the alarm, by fault type');
 drawnow;
 
-%% Section 9.1: self-healing -- correct the delivered reading of the diagnosed sensor ----
-% ---- Section 9.1: self-healing -- correct the delivered reading of the diagnosed sensor ----
+%% Section 10.1: self-healing -- correct the delivered reading of the diagnosed sensor ----
+% ---- Section 10.1: self-healing -- correct the delivered reading of the diagnosed sensor ----
 % decision at td = Tc + 50 (the classifier needs the 50 samples after the alarm); sensor 6 is the faulty one
 % systems: none | self-healing (bias -> subtract the estimated bias, anything else -> neighbour prediction) | always neighbour prediction | oracle (knows type and size)
 nrm = 100; sysn = {'no correction', 'self-healing', 'always neighbour prediction', 'oracle'};
@@ -243,7 +243,7 @@ for q = 1:5
         if q == 5 && td + nrm > Tt, continue; end
         valid(r) = true;  fut = td + (1:nrm);  tr = double(X6t(r, fut));
         xf = double(X6f(r, fut, q));  xp = double(XP6(r, fut));
-        % classifier on the window (same rule as in Section 8.2)
+        % classifier on the window (same rule as in Section 9.2)
         zw = double(Z6(r, w, q))'; dw = double(D6(r, w, q))'; g = -inf(1, 4);
         g(1) = nwin*mean(zw)^2/2 - pen(1); b = Xd\zw; g(2) = sum((Xd*b).^2)/2 - pen(2);
         v = mean(zw.^2); g(3) = nwin/2*(v - 1 - log(v)) - pen(1);
@@ -270,8 +270,8 @@ legend('true (fault-free)', 'faulty reading', 'delivered (self-healed)', 'Locati
 nexttile; bar(RM); xticklabels(ftn); xtickangle(20); ylabel('RMSE of the delivered reading'); grid on;
 legend(sysn, 'Location', 'northwest'); title('Data quality after the decision'); drawnow;
 
-%% Section 9.2: remote recalibration -- estimate the gain and offset of a drifting sensor from its neighbours and undo them ----
-% ---- Section 9.2: remote recalibration -- estimate the gain and offset of a drifting sensor from its neighbours and undo them ----
+%% Section 10.2: remote recalibration -- estimate the gain and offset of a drifting sensor from its neighbours and undo them ----
+% ---- Section 10.2: remote recalibration -- estimate the gain and offset of a drifting sensor from its neighbours and undo them ----
 % model (centred coordinates): delivered y = a*x + b, x = fault-free reading; regress y on the neighbour prediction with exponential forgetting lam
 rng(92);
 Rr = 20; T9 = 20000; t0 = 5000; j9 = 6; lams = [0.99 0.999 0.9999]; ev9 = 6001:T9; ramp9 = 15000;
@@ -279,14 +279,14 @@ wj = Wfit(j9, :)';                                                          % ne
 c = sc*randn(Rr, 1); s = randn(Rr, N)*Lc'; x6 = zeros(Rr, T9); yh = x6;     % fault-free centred reading of sensor 6, and its neighbour prediction
 for t = 1:T9
     c = rc*c + sqrt(1 - rc^2)*sc*randn(Rr, 1);  s = rs*s + sqrt(1 - rs^2)*randn(Rr, N)*Lc';
-    Xt = mu + c + s + sn*randn(Rr, N) - mraw;                               % centred by the healthy mean of Section 7.2
+    Xt = mu + c + s + sn*randn(Rr, N) - mraw;                               % centred by the healthy mean of Section 8.2
     x6(:, t) = Xt(:, j9);  yh(:, t) = Xt*wj;
 end
 tt9 = 1:T9; u9 = min(max((tt9 - t0)/ramp9, 0), 1);                          % 0 before the fault, then 0 -> 1 over 15000 samples
 scn = {'drift (a: 1 -> 0.85, b: 0 -> 3)', 'step bias (b = 2)', 'stuck-at', 'healthy'};
 sys9 = {'no correction', 'neighbour prediction', 'recalibration, lam = 0.99', 'recalibration, lam = 0.999', 'recalibration, lam = 0.9999'};
 ew = @(z, lam) filter(1 - lam, [1 -lam], z, [], 2)./(1 - lam.^(1:T9));      % exponentially weighted mean with start-up correction
-Zv = Xtr(val, :) - mraw;  yv = Zv*wj;  kap = sum(Zv(:, j9).*yv)/sum(yv.^2);   % healthy slope of the true reading on the prediction (kappa, from the validation half of Section 7.2)
+Zv = Xtr(val, :) - mraw;  yv = Zv*wj;  kap = sum(Zv(:, j9).*yv)/sum(yv.^2);   % healthy slope of the true reading on the prediction (kappa, from the validation half of Section 8.2)
 fprintf('kappa (healthy slope of x on its neighbour prediction) = %.3f\n', kap);
 rm9 = @(z) sqrt(mean((z(:, ev9) - x6(:, ev9)).^2, 'all'));                  % RMSE of a delivered reading against the fault-free reading
 RMcal = zeros(4, 5);

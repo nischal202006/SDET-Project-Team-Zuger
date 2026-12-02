@@ -4,8 +4,8 @@ clear; close all;
 figopts = {'Color','w'};
 if ~isMATLABReleaseOlderThan('R2025a'), figopts = [figopts, {'Theme','light'}]; end
 
-%% Section 10.2: realised ARL0 and delay under three noise models, Gaussian CUSUM vs. conformal e-detector ----
-% ---- Section 10.2: realised ARL0 and delay under three noise models, Gaussian CUSUM vs. conformal e-detector ----
+%% Section 11.2: realised ARL0 and delay under three noise models, Gaussian CUSUM vs. conformal e-detector ----
+% ---- Section 11.2: realised ARL0 and delay under three noise models, Gaussian CUSUM vs. conformal e-detector ----
 rng(100);
 gamma = 1000; R = 300; Tcap = 60000; ncal = 500; d = 1; epsg = 0.1:0.2:0.9;
 sieg = @(Dl, b) (exp(-2*Dl.*b) + 2*Dl.*b - 1)./(2*Dl.^2);                   % Siegmund's approximation (Part 1)
@@ -40,12 +40,12 @@ nexttile; bar(ARL0); set(gca, 'YScale', 'log'); yline(gamma, 'k--', 'target'); x
 legend('Gaussian CUSUM', 'conformal e-detector', 'Location', 'southwest'); title('False-alarm time under three noise models');
 nexttile; bar(ADD1); xticklabels(noises); ylabel('ADD for a 1\sigma shift (samples)'); grid on; legend('Gaussian CUSUM', 'conformal e-detector'); title('Delay of the same two detectors'); drawnow;
 
-%% Section 10.3: many sensors -- how many alarms of a periodic review are false? per-sensor rules, e-Bonferroni and e-BH ----
-% ---- Section 10.3: many sensors -- how many alarms of a periodic review are false? per-sensor rules, e-Bonferroni and e-BH ----
+%% Section 11.3: many sensors -- how many alarms of a periodic review are false? per-sensor rules, e-Bonferroni and e-BH ----
+% ---- Section 11.3: many sensors -- how many alarms of a periodic review are false? per-sensor rules, e-Bonferroni and e-BH ----
 % review every L samples; E_i = R_L/L (Shiryaev-Roberts e-detector restarted at the start of the window); sensors share a common factor
 rng(103);
 Ns = 100; L3 = 500; alpha = 0.1; Rw = 400; Gr = 10; Rg = Rw/Gr; m3 = 5; d3 = 1;   % Gr deployments (fresh reference sets) of Rg review windows each
-meths = {'per sensor, ARL_0 = 1000 (Part 10)', 'per sensor, E_i \geq 1/\alpha', 'e-Bonferroni', 'e-BH'};
+meths = {'per sensor, ARL_0 = 1000 (single-sensor rule)', 'per sensor, E_i \geq 1/\alpha', 'e-Bonferroni', 'e-BH'};
 FAL = zeros(3, 4); FAfrac = FAL; FDRm = FAL; FDRse = FAL; POW = FAL; EH = zeros(3, 1);           % rows: noise model, columns: method
 for k = 1:3
     for scen = 1:2                                                          % 1: all healthy, 2: m3 of the Ns sensors shift by d3 from a random time in 1..L/2
@@ -88,7 +88,7 @@ for k = 1:3
     end
 end
 vn = matlab.lang.makeValidName(meths);
-fprintf('Review of %d sensors over %d samples, %d windows per case, level alpha = %.1f. Upper bound for the Part 10 rule: N*L/gamma = %.0f false alarms per window.\n', Ns, L3, Rw, alpha, Ns*L3/1000);
+fprintf('Review of %d sensors over %d samples, %d windows per case, level alpha = %.1f. Upper bound for the single-sensor rule: N*L/gamma = %.0f false alarms per window.\n', Ns, L3, Rw, alpha, Ns*L3/1000);
 disp('Healthy network: mean number of false alarms per review window'); disp(array2table(round(FAL, 3), 'RowNames', noises, 'VariableNames', vn));
 disp('Healthy network: fraction of review windows with at least one false alarm'); disp(array2table(round(FAfrac, 3), 'RowNames', noises, 'VariableNames', vn));
 disp('5 shifted sensors (1 sigma): false discovery rate'); disp(array2table(round(FDRm, 3), 'RowNames', noises, 'VariableNames', vn));
@@ -106,81 +106,9 @@ xline(alpha, 'k--', '\alpha'); grid on; xlabel('false discovery rate'); ylabel('
 h = arrayfun(@(im) plot(nan, nan, mk{im}, 'Color', [.3 .3 .3], 'MarkerFaceColor', [.3 .3 .3]), 1:4); h2 = arrayfun(@(k) plot(nan, nan, 's', 'Color', cl(k, :), 'MarkerFaceColor', cl(k, :)), 1:3);
 legend([h h2], [meths noises], 'Location', 'southeast', 'FontSize', 7); drawnow;
 
-%% Section 11.2: one d-dimensional vector -- per-sensor rules, residual variance, kernel (MMD), multivariate variance and Hotelling CUSUMs, d = 4, 16, 64 ----
-% ---- Section 11.2: one d-dimensional vector -- per-sensor rules, residual variance, kernel (MMD), multivariate variance and Hotelling CUSUMs, d = 4, 16, 64 ----
-% Healthy: all d sensors watch one room, x = sqrt(rho)*c + sqrt(1 - rho)*e (each sensor N(0,1), pairwise correlation rho).
-% Fault 1 (correlation break): after nu the sensors become independent N(0,1) -- every sensor ALONE still looks healthy.
-% Fault 2 (sparse shift): sensor 1 shifts by +1 sigma, the other d - 1 stay healthy.
-clearvars -except figopts;
-rng(111);
-dlist = [4 16 64]; rho = 0.8; R = 400; nu = 1000; Tpost = 1500; Tt = nu + Tpost; m = 10; Mp = 300;
-pfaT = 0.05; rv = 1.8;                                                         % PFA of the comparison; variance ratio of the residual detector
-fnames = {'correlation break', 'one sensor +1 sigma'};
-dnames = {'max of per-sensor mean CUSUMs', 'max of residual variance CUSUMs', 'multidimensional kernel CUSUM (MMD)', 'multivariate variance CUSUM (whitened)', 'Hotelling block-mean CUSUM (whitened)'};
-nD = numel(dnames);
-ADD = nan(nD, numel(dlist), 2); MISS = ADD;                                    % detector x d x fault
-healthy = @(n, d) sqrt(rho)*randn(n, 1) + sqrt(1 - rho)*randn(n, d);
-sqd = @(A, B) max(sum(A.^2, 2) + sum(B.^2, 2)' - 2*(A*B'), 0);               % squared distances between rows
-for id = 1:numel(dlist)
-    d = dlist(id);
-    Y = healthy(Mp, d); D2 = sqd(Y, Y); bw2 = median(D2(triu(true(Mp), 1)));  % healthy pool and median-heuristic bandwidth
-    cyy = (sum(exp(-D2/(2*bw2)), 'all') - Mp)/(Mp*(Mp - 1));
-    Xf = randn(2000, d); mmdf = (sum(exp(-sqd(Xf, Xf)/(2*bw2)), 'all') - 2000)/(2000*1999) - 2*mean(exp(-sqd(Xf, Y)/(2*bw2)), 'all') + cyy;
-    kd = 0.5*mmdf;                                                             % kernel CUSUM drift: half the MMD^2 of the correlation break (as in Part 6)
-    sres = sqrt((1 - rho)*(1 + 1/(d - 1)));                                    % healthy std of x_i minus the mean of the others
-    st = rng; Rc = chol(cov(healthy(5000, d))); rng(st);                       % healthy covariance ESTIMATED from 5000 vectors (random state restored); whitening z = x / Rc
-    for f = 1:2
-        Wp = zeros(R, d); Wm = Wp; Wv = Wp; Wk = zeros(R, 1); Ww = Wk; Wh = Wk; B = zeros(R, m, d); Mrun = -inf(R, nD); Mx = zeros(R, Tt, nD, 'single');
-        for t = 1:Tt
-            x = healthy(R, d);
-            if t > nu
-                if f == 1, x = randn(R, d); else, x(:, 1) = x(:, 1) + 1; end
-            end
-            Wp = max(0, Wp + x - 0.5); Wm = max(0, Wm - x - 0.5);               % two-sided mean CUSUM per sensor (|delta| = 1)
-            r = (x - (sum(x, 2) - x)/(d - 1))/sres;                            % residual of each sensor against the mean of the others
-            Wv = max(0, Wv - log(rv) + (1 - 1/rv^2)*r.^2/2);                    % variance-increase CUSUM on the residual (as Part 8)
-            zw = x/Rc;                                                         % whitened vector: healthy covariance = identity
-            Ww = max(0, Ww - d/2*log(rv) + (1 - 1/rv)*sum(zw.^2, 2)/2);         % multivariate variance CUSUM: Gaussian LLR for covariance -> rv x covariance
-            k = mod(t - 1, m) + 1; B(:, k, :) = reshape(x, R, 1, d);
-            if k == m                                                          % block complete: MMD^2 of the block against the pool
-                Xb = reshape(B, R*m, d); win = zeros(R, 1);
-                for a = 1:m-1, for b = a+1:m
-                    win = win + exp(-sum((squeeze(B(:, a, :)) - squeeze(B(:, b, :))).^2, 2)/(2*bw2));
-                end, end
-                win = 2*win/(m*(m - 1));
-                crs = mean(reshape(mean(exp(-sqd(Xb, Y)/(2*bw2)), 2), R, m), 2);
-                Wk = max(0, Wk + win - 2*crs + cyy - kd);
-                T2 = m*sum((squeeze(mean(B, 2))/Rc).^2, 2);                     % Hotelling T^2 of the block mean (chi-square, d dof, when healthy)
-                Wh = max(0, Wh + (T2 - d)/sqrt(2*d) - 0.5);                      % CUSUM of the standardised T^2, drift 0.5
-            end
-            Mrun = max(Mrun, [max(max(Wp, Wm), [], 2), max(Wv, [], 2), Wk, Ww, Wh]);
-            Mx(:, t, :) = reshape(Mrun, R, 1, nD);
-        end
-        for q = 1:nD                                                           % harness of Fig. 1 at one PFA
-            Mr = Mx(:, :, q); srt = sort(Mr(:, nu)); h = srt(ceil((1 - pfaT)*R));
-            T = sum(Mr < h, 2) + 1; ok = T > nu;
-            ADD(q, id, f) = mean(min(T(ok), Tt) - nu); MISS(q, id, f) = mean(T(ok) > Tt);
-        end
-    end
-end
-for f = 1:2
-    fprintf('\n%s: ADD at PFA = %.2f (samples; runs without an alarm in %d samples counted as %d)\n', fnames{f}, pfaT, Tpost, Tpost);
-    disp(array2table(round(ADD(:, :, f), 1), 'RowNames', dnames, 'VariableNames', compose('d_%d', dlist)));
-    fprintf('fraction of runs with no alarm:\n');
-    disp(array2table(round(MISS(:, :, f), 3), 'RowNames', dnames, 'VariableNames', compose('d_%d', dlist)));
-end
-figure(figopts{:}, 'Position', [100 100 1000 380]);
-tiledlayout(1, 2, 'TileSpacing', 'compact');
-for f = 1:2
-    nexttile; semilogy(dlist, max(ADD(:, :, f), 0.5)', '-o', 'LineWidth', 1.3); yline(Tpost, 'k:', 'horizon'); grid on;
-    xticks(dlist); xlabel('number of sensors d'); ylabel('ADD at PFA 0.05 (samples, log)'); title(fnames{f});
-    legend(dnames, 'Location', 'best', 'FontSize', 7);
-end
-drawnow;
-
 %% Section 12.2: how large is the fault? estimate on the neighbour residual vs on the raw reading ----
 % ---- Section 12.2: how large is the fault? estimate on the neighbour residual vs on the raw reading ----
-% Same 4x4 network and neighbour weights as Section 7.2 (same seed). Sensor 6 gets a bias delta after nu, alone or
+% Same 4x4 network and neighbour weights as Section 8.2 (same seed). Sensor 6 gets a bias delta after nu, alone or
 % together with a room-wide event of +2 on every sensor. Each signal has its own CUSUM on sensor 6 (tuned to a shift
 % of 2, threshold at PFA 0.05). After an alarm at T: change-time estimate nu_hat = last reset of that CUSUM, and the
 % maximum-likelihood size estimate = mean of the signal over (nu_hat, T + 50].
@@ -200,7 +128,7 @@ for i = 1:N
     v = (Xc(fit, nb) - Xc(fit, k)) \ (Xc(fit, i) - Xc(fit, k)); Wfit(i, nb) = v; Wfit(i, k) = 1 - sum(v);
 end
 res = Xtr - Xtr*Wfit'; mres = mean(res(fit, :)); sigr = std(res(val, :)); mraw = mean(Xtr(fit, :)); sigraw = std(Xtr(val, :));
-fprintf('Network of Section 7.2 rebuilt: weight sums %.3f-%.3f, residual std of sensor 6 = %.2f, raw std = %.2f\n', ...
+fprintf('Network of Section 8.2 rebuilt: weight sums %.3f-%.3f, residual std of sensor 6 = %.2f, raw std = %.2f\n', ...
         min(sum(Wfit, 2)), max(sum(Wfit, 2)), sigr(6), sigraw(6));
 rng(121);
 R = 1000; nu = 1000; Tpost = 400; Tt = nu + Tpost; jf = 6; nwin = 50; dlist = [0.5 1 2 3]; evs = [0 2];
@@ -262,7 +190,7 @@ rng(130);
 T0 = readtable('../data/intel_temp_5min.csv'); X = table2array(T0(:, 2:end)); [n, N] = size(X); per = 288;   % 288 five-minute samples per day
 nfit = 2*per; nstd = 3*per; ev = nstd+1:n; ne = numel(ev);                  % fit weights on days 1-2, residual std on day 3, evaluate on the rest
 Xc = X - mean(X(1:nfit, :));  Wf = zeros(N);
-for i = 1:N                                                                 % constrained least squares on the other motes (weights sum to 1), as in Part 7
+for i = 1:N                                                                 % constrained least squares on the other motes (weights sum to 1), as in Part 8
     nb = setdiff(1:N, i); k = nb(end); nb = nb(1:end-1);
     v = (Xc(1:nfit, nb) - Xc(1:nfit, k)) \ (Xc(1:nfit, i) - Xc(1:nfit, k));  Wf(i, nb) = v;  Wf(i, k) = 1 - sum(v);
 end
@@ -332,7 +260,7 @@ ifl  = find(tm >= dtm('2004-03-16 00:00') & tm <= dtm('2004-03-28 00:00')); % pe
 t50 = zeros(1, N); for i = 1:N, t50(i) = find(Tm(:, i) > 50 & tm >= dtm('2004-03-16 00:00'), 1); end   % first reading above 50 degC
 fprintf('Healthy test period: %d samples, %.1f %% missing; lowest voltage %.2f V. Weights fitted on %d samples, %d of them without gaps.\n', ...
         numel(iht), 100*mean(isnan(Tm(iht, :)), 'all'), min(Vm(iht, :), [], 'all'), numel(ifit), sum(all(~isnan(Tm(ifit, :)), 2)));
-% neighbour weights for EVERY set of available motes (256 masks): constrained least squares, weights sum to 1, as in Part 7
+% neighbour weights for EVERY set of available motes (256 masks): constrained least squares, weights sum to 1, as in Part 8
 ifc = ifit(all(~isnan(Tm(ifit, :)), 2));                                    % fit rows without any gap
 Xc = Tm(ifc, :) - mean(Tm(ifc, :)); Wall = zeros(N, N, 2^N); m0a = zeros(N, 2^N); sga = ones(N, 2^N);
 for i = 1:N
@@ -420,7 +348,7 @@ assert(~isempty(ir) && numel(ic) == 2, 'no threshold reaches 1 false alarm per w
 fprintf('Operating point (<= 1 false alarm per week): range check limit %d degC | raw CUSUM h = %g | residual CUSUM h = %g\n', LTg(ir), hgrid(ic(1)), hgrid(ic(2)));
 tb = table(mid', datestr(tm(t50), 'mm-dd HH:MM'), Vm(sub2ind(size(Vm), t50, 1:N))', LEADr(ir, :)', squeeze(LEADc(ic(1), :, 1))', squeeze(LEADc(ic(2), :, 2))', ...
     'VariableNames', {'mote', 'first_50degC', 'V_at_50degC', 'lead_range_h', 'lead_raw_h', 'lead_res_h'}); disp(tb);
-% what the residual alarm looks like: bias or drift? (model choice on the 50 samples after the alarm, as in Part 8)
+% what the residual alarm looks like: bias or drift? (model choice on the 50 samples after the alarm, as in Part 9)
 kk = (1:50)'; Xd = [ones(50, 1) kk - mean(kk)]; pen = @(p) 0.5*p*log(50); lab = strings(1, N);
 for i = 1:N
     ta = TA(ic(2), i, 2); if isnan(ta), lab(i) = "no alarm"; continue; end

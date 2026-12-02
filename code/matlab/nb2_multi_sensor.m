@@ -477,3 +477,140 @@ for f = 1:nf
 end
 fprintf('Runs without an alarm within %d post-change samples are counted as %d (a lower bound on their delay).\n', Tpost, Tpost);
 
+% ==================== Part 7: the sensors of a room as one vector ====================
+%% Section 7.2: what the multidimensional kernel CUSUM sees -- the two faults at d = 2, signal per block against d, one run of W_n ----
+% ---- Section 7.2: what the multidimensional kernel CUSUM sees -- the two faults at d = 2, signal per block against d, one run of W_n ----
+clearvars -except figopts;
+rng(112);
+rho = 0.8; m = 10; Mp = 300; dgrid = [2 4 8 16 32 64];
+healthy = @(n, d) sqrt(rho)*randn(n, 1) + sqrt(1 - rho)*randn(n, d);        % same model as Section 7.1
+sqd = @(A, B) max(sum(A.^2, 2) + sum(B.^2, 2)' - 2*(A*B'), 0);               % squared distances between rows
+gen = {@(n, d) healthy(n, d), @(n, d) randn(n, d), @(n, d) healthy(n, d) + [ones(n, 1), zeros(n, d - 1)]};
+gname = {'healthy', 'correlation break', 'one sensor +1 sigma'};
+% (1) block statistic Delta = MMD^2 estimate of one block of m vectors against the healthy pool (exactly as in Section 7.3)
+nb = 2000;                                                                    % blocks per case
+BW = zeros(1, numel(dgrid)); MU = zeros(3, numel(dgrid)); SD = MU;
+for k = 1:numel(dgrid)
+    d = dgrid(k);
+    Y = healthy(Mp, d); D2 = sqd(Y, Y); bw2 = median(D2(triu(true(Mp), 1))); BW(k) = bw2;
+    cyy = (sum(exp(-D2/(2*bw2)), 'all') - Mp)/(Mp*(Mp - 1));
+    for g = 1:3
+        X = gen{g}(nb*m, d);
+        cross = reshape(mean(exp(-sqd(X, Y)/(2*bw2)), 2), m, nb);           % (1/M) sum_j k(x_i, y_j) for every vector
+        Dl = zeros(nb, 1);
+        for b = 1:nb
+            Xb = X((b - 1)*m + (1:m), :);
+            Dl(b) = (sum(exp(-sqd(Xb, Xb)/(2*bw2)), 'all') - m)/(m*(m - 1)) - 2*mean(cross(:, b)) + cyy;
+        end
+        MU(g, k) = mean(Dl); SD(g, k) = std(Dl);
+    end
+end
+snr = (MU(2:3, :) - MU(1, :))./SD(1, :);                                     % mean rise of Delta after the fault, in healthy standard deviations
+fprintf('Block statistic Delta (m = %d vectors against a pool of M = %d healthy vectors), %d blocks per case\n', m, Mp, nb);
+disp(array2table([dgrid' BW' MU' SD(1, :)' snr'], 'VariableNames', ...
+    {'d', 'lambda2_median', 'mean_healthy', 'mean_corr_break', 'mean_one_sensor', 'sd_healthy', 'SNR_corr_break', 'SNR_one_sensor'}));
+fprintf('lambda^2 / d = %s  (the bandwidth grows like d)\n', mat2str(round(BW./dgrid, 2)));
+% (2) one run of the kernel CUSUM at d = 64 for both faults (drift beta = half the MMD^2 of the correlation break, as in Section 7.3)
+d = 64; nu = 1000; Tt = 2500; nB = Tt/m;
+Y = healthy(Mp, d); D2 = sqd(Y, Y); bw2 = median(D2(triu(true(Mp), 1)));
+cyy = (sum(exp(-D2/(2*bw2)), 'all') - Mp)/(Mp*(Mp - 1));
+Xf = randn(2000, d); mmdf = (sum(exp(-sqd(Xf, Xf)/(2*bw2)), 'all') - 2000)/(2000*1999) - 2*mean(exp(-sqd(Xf, Y)/(2*bw2)), 'all') + cyy;
+beta = 0.5*mmdf;
+W = zeros(nB, 2);
+for f = 1:2
+    X = healthy(Tt, d);
+    if f == 1, X(nu+1:end, :) = randn(Tt - nu, d); else, X(nu+1:end, 1) = X(nu+1:end, 1) + 1; end
+    w = 0;
+    for b = 1:nB
+        Xb = X((b - 1)*m + (1:m), :);
+        Dl = (sum(exp(-sqd(Xb, Xb)/(2*bw2)), 'all') - m)/(m*(m - 1)) - 2*mean(exp(-sqd(Xb, Y)/(2*bw2)), 'all') + cyy;
+        w = max(0, w + Dl - beta); W(b, f) = w;
+    end
+end
+fprintf('d = 64: beta = %.4f; W_n at the end (sample %d): correlation break %.3f, one sensor +1 sigma %.3f\n', beta, Tt, W(end, 1), W(end, 2));
+% figure: (a) the two faults at d = 2, (b) signal per block against d, (c) the run of (2)
+figure(figopts{:}, 'Position', [100 100 1150 360]);
+tiledlayout(1, 3, 'TileSpacing', 'compact');
+nexttile; H = healthy(600, 2); B = randn(600, 2);
+plot(B(:, 1), B(:, 2), '.', 'Color', [0.85 0.33 0.1]); hold on; plot(H(:, 1), H(:, 2), '.', 'Color', [0.3 0.3 0.3]);
+axis equal; xlim([-4 4]); ylim([-4 4]); grid on; xlabel('sensor 1'); ylabel('sensor 2');
+legend('correlation break', 'healthy (correlation 0.8)', 'Location', 'southeast', 'FontSize', 7);
+title('(a) d = 2: each sensor N(0,1) in both');
+nexttile; loglog(dgrid, max(snr', 1e-2), '-o', 'LineWidth', 1.3); yline(1, 'k:'); grid on; xticks(dgrid); xlim([1.8 72]);
+xlabel('number of sensors d (log)'); ylabel('rise of \Delta / healthy std (log)');
+legend(gname(2:3), 'Location', 'southwest', 'FontSize', 7); title('(b) signal in one block of 10 vectors');
+nexttile; plot((1:nB)*m, W, 'LineWidth', 1.3); xline(nu, 'k--', 'fault starts', 'LabelVerticalAlignment', 'middle'); grid on;
+xlabel('sample'); ylabel('W_n'); legend(gname(2:3), 'Location', 'northwest', 'FontSize', 7); title('(c) kernel CUSUM, one run, d = 64');
+drawnow;
+
+%% Section 7.3: one d-dimensional vector -- per-sensor rules, residual variance, kernel (MMD), multivariate variance and Hotelling CUSUMs, d = 4, 16, 64 ----
+% ---- Section 7.3: one d-dimensional vector -- per-sensor rules, residual variance, kernel (MMD), multivariate variance and Hotelling CUSUMs, d = 4, 16, 64 ----
+% Healthy: all d sensors watch one room, x = sqrt(rho)*c + sqrt(1 - rho)*e (each sensor N(0,1), pairwise correlation rho).
+% Fault 1 (correlation break): after nu the sensors become independent N(0,1) -- every sensor ALONE still looks healthy.
+% Fault 2 (sparse shift): sensor 1 shifts by +1 sigma, the other d - 1 stay healthy.
+clearvars -except figopts;
+rng(111);
+dlist = [4 16 64]; rho = 0.8; R = 400; nu = 1000; Tpost = 1500; Tt = nu + Tpost; m = 10; Mp = 300;
+pfaT = 0.05; rv = 1.8;                                                         % PFA of the comparison; variance ratio of the residual detector
+fnames = {'correlation break', 'one sensor +1 sigma'};
+dnames = {'max of per-sensor mean CUSUMs', 'max of residual variance CUSUMs', 'multidimensional kernel CUSUM (MMD)', 'multivariate variance CUSUM (whitened)', 'Hotelling block-mean CUSUM (whitened)'};
+nD = numel(dnames);
+ADD = nan(nD, numel(dlist), 2); MISS = ADD;                                    % detector x d x fault
+healthy = @(n, d) sqrt(rho)*randn(n, 1) + sqrt(1 - rho)*randn(n, d);
+sqd = @(A, B) max(sum(A.^2, 2) + sum(B.^2, 2)' - 2*(A*B'), 0);               % squared distances between rows
+for id = 1:numel(dlist)
+    d = dlist(id);
+    Y = healthy(Mp, d); D2 = sqd(Y, Y); bw2 = median(D2(triu(true(Mp), 1)));  % healthy pool and median-heuristic bandwidth
+    cyy = (sum(exp(-D2/(2*bw2)), 'all') - Mp)/(Mp*(Mp - 1));
+    Xf = randn(2000, d); mmdf = (sum(exp(-sqd(Xf, Xf)/(2*bw2)), 'all') - 2000)/(2000*1999) - 2*mean(exp(-sqd(Xf, Y)/(2*bw2)), 'all') + cyy;
+    kd = 0.5*mmdf;                                                             % kernel CUSUM drift: half the MMD^2 of the correlation break (as in Part 6)
+    sres = sqrt((1 - rho)*(1 + 1/(d - 1)));                                    % healthy std of x_i minus the mean of the others
+    st = rng; Rc = chol(cov(healthy(5000, d))); rng(st);                       % healthy covariance ESTIMATED from 5000 vectors (random state restored); whitening z = x / Rc
+    for f = 1:2
+        Wp = zeros(R, d); Wm = Wp; Wv = Wp; Wk = zeros(R, 1); Ww = Wk; Wh = Wk; B = zeros(R, m, d); Mrun = -inf(R, nD); Mx = zeros(R, Tt, nD, 'single');
+        for t = 1:Tt
+            x = healthy(R, d);
+            if t > nu
+                if f == 1, x = randn(R, d); else, x(:, 1) = x(:, 1) + 1; end
+            end
+            Wp = max(0, Wp + x - 0.5); Wm = max(0, Wm - x - 0.5);               % two-sided mean CUSUM per sensor (|delta| = 1)
+            r = (x - (sum(x, 2) - x)/(d - 1))/sres;                            % residual of each sensor against the mean of the others
+            Wv = max(0, Wv - log(rv) + (1 - 1/rv^2)*r.^2/2);                    % variance-increase CUSUM on the residual (as Part 9)
+            zw = x/Rc;                                                         % whitened vector: healthy covariance = identity
+            Ww = max(0, Ww - d/2*log(rv) + (1 - 1/rv)*sum(zw.^2, 2)/2);         % multivariate variance CUSUM: Gaussian LLR for covariance -> rv x covariance
+            k = mod(t - 1, m) + 1; B(:, k, :) = reshape(x, R, 1, d);
+            if k == m                                                          % block complete: MMD^2 of the block against the pool
+                Xb = reshape(B, R*m, d); win = zeros(R, 1);
+                for a = 1:m-1, for b = a+1:m
+                    win = win + exp(-sum((squeeze(B(:, a, :)) - squeeze(B(:, b, :))).^2, 2)/(2*bw2));
+                end, end
+                win = 2*win/(m*(m - 1));
+                crs = mean(reshape(mean(exp(-sqd(Xb, Y)/(2*bw2)), 2), R, m), 2);
+                Wk = max(0, Wk + win - 2*crs + cyy - kd);
+                T2 = m*sum((squeeze(mean(B, 2))/Rc).^2, 2);                     % Hotelling T^2 of the block mean (chi-square, d dof, when healthy)
+                Wh = max(0, Wh + (T2 - d)/sqrt(2*d) - 0.5);                      % CUSUM of the standardised T^2, drift 0.5
+            end
+            Mrun = max(Mrun, [max(max(Wp, Wm), [], 2), max(Wv, [], 2), Wk, Ww, Wh]);
+            Mx(:, t, :) = reshape(Mrun, R, 1, nD);
+        end
+        for q = 1:nD                                                           % harness of Fig. 1 at one PFA
+            Mr = Mx(:, :, q); srt = sort(Mr(:, nu)); h = srt(ceil((1 - pfaT)*R));
+            T = sum(Mr < h, 2) + 1; ok = T > nu;
+            ADD(q, id, f) = mean(min(T(ok), Tt) - nu); MISS(q, id, f) = mean(T(ok) > Tt);
+        end
+    end
+end
+for f = 1:2
+    fprintf('\n%s: ADD at PFA = %.2f (samples; runs without an alarm in %d samples counted as %d)\n', fnames{f}, pfaT, Tpost, Tpost);
+    disp(array2table(round(ADD(:, :, f), 1), 'RowNames', dnames, 'VariableNames', compose('d_%d', dlist)));
+    fprintf('fraction of runs with no alarm:\n');
+    disp(array2table(round(MISS(:, :, f), 3), 'RowNames', dnames, 'VariableNames', compose('d_%d', dlist)));
+end
+figure(figopts{:}, 'Position', [100 100 1000 380]);
+tiledlayout(1, 2, 'TileSpacing', 'compact');
+for f = 1:2
+    nexttile; semilogy(dlist, max(ADD(:, :, f), 0.5)', '-o', 'LineWidth', 1.3); yline(Tpost, 'k:', 'horizon'); grid on;
+    xticks(dlist); xlabel('number of sensors d'); ylabel('ADD at PFA 0.05 (samples, log)'); title(fnames{f});
+    legend(dnames, 'Location', 'best', 'FontSize', 7);
+end
+drawnow;
